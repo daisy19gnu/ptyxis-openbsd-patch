@@ -10,9 +10,9 @@ Ptyxis は GTK4/libadwaita ベースの GNOME ターミナルエミュレータ�
 | 項目 | バージョン |
 |------|-----------|
 | Ptyxis | **50.1** |
-| OpenBSD | 7.9 amd64 |
-| パッチリビジョン | r1 |
-| ビルド確認日 | 2026-07-16 |
+| OpenBSD | 8.0 amd64 (2026-12-16 実測、`uname -r`) |
+| パッチリビジョン | r2 |
+| ビルド確認日 | 2026-12-16 |
 
 ## 動作確認済み依存ライブラリ
 
@@ -32,27 +32,36 @@ OpenBSD-Ptyxis/
 │   ├── Makefile              # ビルド定義 (V=50.1)
 │   ├── distinfo              # チェックサム (SHA256)
 │   ├── README.OpenBSD        # OpenBSD 固有のビルド手順
-│   ├── patches/              # OpenBSD 用パッチ (16種)
+│   ├── patches/              # OpenBSD 用パッチ (23種)
 │   │   ├── patch-agent_meson_build                          # Linux専用ビルド制限
 │   │   ├── patch-agent_ptyxis-agent_c                       # pledge(2) セキュリティ強化
 │   │   ├── patch-agent_ptyxis-process-impl_c                # sysctl(3) プロセス情報取得
+│   │   ├── patch-agent_ptyxis-process-impl_c-pid            # 前面のプロセスが無いときは調べない
 │   │   ├── patch-meson_build-fix-linker-flags               # リンカフラグ修正
 │   │   ├── patch-src_main_c                                 # XDG_RUNTIME_DIR 自動設定
 │   │   ├── patch-src_main_c-openbsd-pledge-unveil           # pledge(2)/unveil(2) サンドボックス
 │   │   ├── patch-src_main_c-security-toctou                 # ファイル書き込みを CONSISTENT モードに
+│   │   ├── patch-src_meson_build-pty-size                   # ptyxis-pty-size.c を OpenBSD でビルド
 │   │   ├── patch-src_ptyxis-client_c-security-dbus-auth     # D-Bus 認証チェック
 │   │   ├── patch-src_ptyxis-custom-link_c-security-null     # NULL参照防止
 │   │   ├── patch-src_ptyxis-palette_c-perf-hashtable        # O(1) パレット検索
+│   │   ├── patch-src_ptyxis-pty-size_c                      # 端末の大きさを設定し直すファイルを追加
 │   │   ├── patch-src_ptyxis-tab_c                           # sys/wait.h インクルード追加
 │   │   ├── patch-src_ptyxis-tab_c-perf-freeze-notify        # freeze-notify 最適化
 │   │   ├── patch-src_ptyxis-tab_c-perf-notify-batch        # 複数notify一括化（zoom/title等）
+│   │   ├── patch-src_ptyxis-tab_c-pty-size                  # シェル起動後に端末の大きさを設定し直す
 │   │   ├── patch-src_ptyxis-terminal_c-perf-list-append     # リストアペンド最適化
+│   │   ├── patch-src_ptyxis-terminal_c-pty-size             # 0 列になったら大きさを設定し直す
 │   │   ├── patch-src_ptyxis-terminal_c-security-regex-assert # 正規表現コンパイルエラー処理
 │   │   ├── patch-src_ptyxis-util_c                          # wordexp(3)無効化 + NULL修正
+│   │   ├── patch-z-openbsd-8-runtime                        # OpenBSD 8.0 で起動できるように (TIOCPKT、prot_exec)
+│   │   ├── patch-zz-agent-pledge-ps                         # agent の pledge に ps を追加
+│   │   ├── patch-zz-agent-util-winsize                      # agent が pty を開いても大きさを保つ
 │   │   ├── ptyxis-49.3-r1/                                  # 旧バージョン保存
 │   │   ├── ptyxis-49.3-r2/                                  # 旧バージョン保存
 │   │   ├── ptyxis-49.3-r3/                                  # 旧バージョン保存
-│   │   └── ptyxis-50.1-r1/                                  # 現行リビジョン保存
+│   │   ├── ptyxis-50.1-r1/                                  # 旧リビジョン保存
+│   │   └── ptyxis-50.1-r2/                                  # 現行リビジョン保存
 │   └── pkg/                  # パッケージメタデータ
 │       ├── DESCR             # パッケージ説明文
 │       └── PLIST             # インストールファイルリスト
@@ -63,6 +72,10 @@ OpenBSD-Ptyxis/
 │   ├── create-issues.sh      # GitLab issue 作成スクリプト
 │   ├── create-mr.sh          # GitLab MR 作成スクリプト
 │   └── fork-and-prepare.sh   # フォーク準備スクリプト
+├── tests/
+│   ├── check-session.sh       # インストールした Ptyxis でシェルが動き続け、端末の大きさが見えること
+│   ├── check-pty-size.sh      # 端末が 0 列のままにならないことの確認
+│   └── pty-size-harness.c     # check-pty-size.sh の確認用プログラム
 ├── build-ptyxis.sh            # SSH経由 自動ビルドスクリプト
 ├── check-version.sh           # バージョン確認スクリプト
 ├── BUILD_INSTRUCTIONS.md      # 詳細なビルド手順
@@ -90,7 +103,7 @@ git clone https://gitlab.gnome.org/chergert/ptyxis.git
 cd ptyxis
 git checkout 50.1
 
-# パッチ適用（16種全て、アルファベット順）
+# パッチ適用（23種全て、アルファベット順）
 for p in /path/to/openbsd-port/patches/patch-*; do
   patch -p0 < "$p"
 done
@@ -138,6 +151,8 @@ OpenBSD は独自の libc を持つため、Linux 向けの GLIBC 互換シン�
 | `unix` | D-Bus socketpair 通信 |
 | `sendfd`/`recvfd` | D-Bus 経由の fd 受け渡し |
 | `getpw` | ログインシェル解決 |
+| `prot_exec` | pledge の後で GIO モジュールを読み込む (`patch-z-openbsd-8-runtime`) |
+| `ps` | 前面のプロセス、そのコマンドと作業ディレクトリを `sysctl(3)` で調べる (`patch-zz-agent-pledge-ps`) |
 
 `cpath` は podman provider が `~/.local/share/containers/storage/overlay-containers/` を
 `g_mkdir_with_parents()` で作成する際に必要です。欠如すると pledge 違反で SIGABRT が発生します。
@@ -155,6 +170,34 @@ OpenBSD では `/proc` が通常マウントされておらず、Linux とはレ
 | 作業ディレクトリ取得 | `/proc/PID/cwd` readlink | `KERN_PROC_CWD` |
 
 これによりタブタイトルの追跡、sudo 検出、ディレクトリ追跡が OpenBSD で正しく動作します。
+
+### patch-agent_ptyxis-process-impl_c-pid、patch-zz-agent-pledge-ps
+
+`pledge(2)` は、`ps` が無いプロセスに `KERN_PROC` などの `sysctl` を許しません。r1 の agent は
+`ps` を持たずに上の `sysctl` を呼んでいたため、起動から約 1 秒で SIGABRT で強制終了し、
+シェルも一緒に終わっていました (2026-12-16 確認、OpenBSD 8.0)。agent の pledge に `ps` を加えます。
+あわせて、端末に前面のプロセスが無い (`tcgetpgrp()` が -1 を返す) ときは、プロセスを調べません。
+
+### patch-src_ptyxis-pty-size_c、patch-src_ptyxis-tab_c-pty-size、patch-src_ptyxis-terminal_c-pty-size、patch-src_meson_build-pty-size、patch-zz-agent-util-winsize
+
+OpenBSD は、擬似端末の端末側 (slave) が初めて開かれたときに、端末の大きさを 0 列 0 行に戻します
+(`sys/kern/tty.c` の `ttyopen()`)。VTE が大きさを設定した後で端末側が開かれるため、シェルからは
+大きさが 0 に見え、端末も 0 列のままになることがありました。
+
+- agent が端末側を開く前に大きさを読み、開いた後で設定し直します (`patch-zz-agent-util-winsize`)。
+  シェルは最初のコマンドから正しい大きさを受け取ります。
+- シェルの起動が終わったときに、端末の大きさをもう一度設定します (`patch-src_ptyxis-tab_c-pty-size`)。
+- 大きさの計算 (measure と size_allocate) の後に列数か行数が 0 なら、大きさを設定し直します
+  (`patch-src_ptyxis-terminal_c-pty-size`)。
+
+確認は `tests/check-pty-size.sh` (修正なしで 0 列になること、修正ありで大きさが保たれること) と
+`tests/check-session.sh` で行います。どちらも Xvfb で動くので、画面は要りません。
+
+### patch-z-openbsd-8-runtime
+
+OpenBSD 8.0 で起動できるようにします。VTE は `TIOCPKT` を使いますが、`pledge(2)` はこれを許さないので、
+Ptyxis 本体は `pledge` をやめて `unveil(2)` だけで制限します。agent は packet mode を設定せず、
+GIO モジュールを読むために `prot_exec` を加えます。
 
 ### patch-src_main_c
 
@@ -252,15 +295,20 @@ PCRE2 バージョン差異等でコンパイルが失敗してもアプリが�
 パッチは Ptyxis バージョンに連動したリビジョン番号で管理します。
 
 - 命名規則: `ptyxis-{VERSION}-r{N}`（例: `ptyxis-50.1-r1`）
+- 50.1 r1: 最初の版 (16 種、2026-07-16)。r2: OpenBSD 8.0 で起動できるようにし、agent の強制終了と
+  端末の大きさが 0 になる問題を直した (23 種、2026-12-16)
 - 各リビジョンはディレクトリ保存（tar.gz は .gitignore で除外）
 - パッチは `diff -u` で生成（OpenBSD の patch は hunk ヘッダーに厳密）
 - `patches/patch-*` は常に最新リビジョンのコピーを配置
 
 ## 動作確認状況
 
-- [x] ビルド成功（OpenBSD 7.9 amd64）
-- [x] 全16パッチ適用成功
+- [x] ビルド成功（OpenBSD 8.0 amd64、2026-12-16）
+- [x] 全23パッチ適用成功
 - [x] インストール後のバイナリ起動・バージョン表示確認（`ptyxis --version`）
+- [x] シェルが動き続け、agent が強制終了しない。シェルが最初のコマンドから端末の大きさを受け取る
+      (`tests/check-session.sh`、5 回連続で PASS)
+- [x] 端末が 0 列のままにならない (`tests/check-pty-size.sh`)
 - [ ] 実機での複数タブ・端末操作の目視確認（未実施、次回引き継ぎ）
 
 ## 利用できない機能（Linux 専用）

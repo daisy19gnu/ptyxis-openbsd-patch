@@ -1,0 +1,27 @@
+Set the terminal size again once the shell has started on OpenBSD: the
+shell opening the pty cleared it (see patch-src_ptyxis-pty-size_c).
+
+--- src/ptyxis-tab.c.orig
++++ src/ptyxis-tab.c
+@@ -40,6 +40,9 @@
+ #include "ptyxis-tab-private.h"
+ #include "ptyxis-terminal.h"
+ #include "ptyxis-util.h"
++#ifdef __OpenBSD__
++# include "ptyxis-pty-size.h"
++#endif
+ #include "ptyxis-window.h"
+ 
+ typedef enum _PtyxisTabState
+@@ -513,6 +516,11 @@
+   self->state = PTYXIS_TAB_STATE_RUNNING;
+   self->respawn_time = g_get_monotonic_time ();
+ 
++#ifdef __OpenBSD__
++  /* The shell has opened the pty, which cleared its size on OpenBSD. */
++  ptyxis_pty_size_set_again (VTE_TERMINAL (self->terminal));
++#endif
++
+   g_set_object (&self->process, process);
+ 
+   g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ICON]);

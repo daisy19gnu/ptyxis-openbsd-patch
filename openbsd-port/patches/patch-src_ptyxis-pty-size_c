@@ -1,0 +1,136 @@
+Add src/ptyxis-pty-size.c and its header (OpenBSD only).
+
+OpenBSD clears the window size of a pty when its slave is opened for the
+first time (ttyopen() in sys/kern/tty.c). VTE sets the size before the
+shell opens the slave, so the shell saw a size of 0 and a later measure
+left the terminal with 0 columns. ptyxis_pty_size_set_again() sets the
+size once the shell has started (patch-src_ptyxis-tab_c-pty-size);
+ptyxis_pty_size_repair() sets it again after a measure or an allocation
+that left 0 columns (patch-src_ptyxis-terminal_c-pty-size).
+
+--- src/ptyxis-pty-size.c.orig
++++ src/ptyxis-pty-size.c
+@@ -0,0 +1,91 @@
++/*
++ * ptyxis-pty-size.c
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/* OpenBSD clears the window size of a pty when its slave is opened for the
++ * first time (ttyopen() in sys/kern/tty.c).  VTE sets the size when it is
++ * given the pty, and the shell opens the slave afterwards, so the size is
++ * 0 columns and 0 rows again:
++ *
++ *  - the shell sees a size of 0 until the window is resized;
++ *  - a later measure, which reads the size back, leaves the terminal with
++ *    0 columns, which VTE does not expect.
++ *
++ * ptyxis_pty_size_set_again() is called when the shell has started, and
++ * sets the size the terminal has.  ptyxis_pty_size_repair() is called after
++ * each measure and allocation: VTE never sets a size of 0 itself, so a size
++ * of 0 can only come from such a read, and it sets the size again.
++ */
++
++#include <vte/vte.h>
++
++#include "ptyxis-pty-size.h"
++
++#define FALLBACK_COLUMNS 80
++#define FALLBACK_ROWS    24
++
++void
++ptyxis_pty_size_repair (VteTerminal *terminal)
++{
++  GtkWidget *widget = GTK_WIDGET (terminal);
++  glong char_width;
++  glong char_height;
++  long columns;
++  long rows;
++
++  g_return_if_fail (VTE_IS_TERMINAL (terminal));
++
++  if (vte_terminal_get_column_count (terminal) > 0 &&
++      vte_terminal_get_row_count (terminal) > 0)
++    return;
++
++  char_width = vte_terminal_get_char_width (terminal);
++  char_height = vte_terminal_get_char_height (terminal);
++
++  if (char_width > 0 && char_height > 0 && gtk_widget_get_width (widget) > 0)
++    {
++      /* An estimate from the current allocation; the next allocation
++       * sets the exact size. */
++      columns = MAX (2, gtk_widget_get_width (widget) / char_width);
++      rows = MAX (1, gtk_widget_get_height (widget) / char_height);
++    }
++  else
++    {
++      columns = FALLBACK_COLUMNS;
++      rows = FALLBACK_ROWS;
++    }
++
++  vte_terminal_set_size (terminal, columns, rows);
++}
++
++void
++ptyxis_pty_size_set_again (VteTerminal *terminal)
++{
++  long columns;
++  long rows;
++
++  g_return_if_fail (VTE_IS_TERMINAL (terminal));
++
++  columns = vte_terminal_get_column_count (terminal);
++  rows = vte_terminal_get_row_count (terminal);
++
++  if (columns > 0 && rows > 0)
++    vte_terminal_set_size (terminal, columns, rows);
++  else
++    ptyxis_pty_size_repair (terminal);
++}
+--- src/ptyxis-pty-size.h.orig
++++ src/ptyxis-pty-size.h
+@@ -0,0 +1,29 @@
++/*
++ * ptyxis-pty-size.h
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <vte/vte.h>
++
++G_BEGIN_DECLS
++
++void ptyxis_pty_size_repair    (VteTerminal *terminal);
++void ptyxis_pty_size_set_again (VteTerminal *terminal);
++
++G_END_DECLS

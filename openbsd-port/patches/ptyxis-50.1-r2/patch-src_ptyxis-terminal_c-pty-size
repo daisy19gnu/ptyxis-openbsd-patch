@@ -1,0 +1,38 @@
+Set the terminal size again after a measure or an allocation that left
+0 columns on OpenBSD (see patch-src_ptyxis-pty-size_c).
+
+--- src/ptyxis-terminal.c.orig
++++ src/ptyxis-terminal.c
+@@ -32,6 +32,9 @@
+ 
+ #include "ptyxis-application.h"
+ #include "ptyxis-custom-link.h"
++#ifdef __OpenBSD__
++# include "ptyxis-pty-size.h"
++#endif
+ #include "ptyxis-shortcuts.h"
+ #include "ptyxis-tab.h"
+ #include "ptyxis-terminal.h"
+@@ -929,6 +932,11 @@
+                                                             minimum_baseline,
+                                                             natural_baseline);
+ 
++#ifdef __OpenBSD__
++  /* VTE reads the pty size back here; it can read 0 columns on OpenBSD. */
++  ptyxis_pty_size_repair (VTE_TERMINAL (self));
++#endif
++
+   gtk_widget_measure (GTK_WIDGET (self->size_revealer),
+                       orientation, for_size,
+                       &min_revealer, &nat_revealer, NULL, NULL);
+@@ -967,6 +975,10 @@
+ 
+   GTK_WIDGET_CLASS (ptyxis_terminal_parent_class)->size_allocate (widget, width, height, baseline);
+ 
++#ifdef __OpenBSD__
++  ptyxis_pty_size_repair (VTE_TERMINAL (self));
++#endif
++
+   column_count = vte_terminal_get_column_count (VTE_TERMINAL (self));
+   row_count = vte_terminal_get_row_count (VTE_TERMINAL (self));
+   emit_size_changed = self->n_columns != column_count || self->n_rows != row_count;

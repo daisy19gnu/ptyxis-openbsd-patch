@@ -1,0 +1,22 @@
+Allow the agent to read process information (pledge "ps").
+
+ptyxis-process-impl.c uses sysctl(KERN_PROC, KERN_PROC_ARGS and
+KERN_PROC_CWD) to find the foreground process of a terminal, its command
+and its working directory. pledge(2) allows these only with "ps";
+without it the kernel killed the agent with SIGABRT about a second after
+Ptyxis started, which ended every shell.
+
+--- agent/ptyxis-agent.c.orig
++++ agent/ptyxis-agent.c
+@@ -228,8 +228,10 @@
+    *   recvfd     - receive fds from ptyxis
+    *   getpw      - getpwuid/getpwnam for login shell resolution
+    *   prot_exec  - load GIO modules after pledge
++   *   ps         - sysctl(KERN_PROC*) for the foreground process, its
++   *                command and working directory (ptyxis-process-impl.c)
+    */
+-  if (pledge ("stdio rpath wpath cpath tty proc exec unix sendfd recvfd getpw prot_exec", NULL) == -1)
++  if (pledge ("stdio rpath wpath cpath tty proc exec unix sendfd recvfd getpw prot_exec ps", NULL) == -1)
+     {
+       g_printerr ("ptyxis-agent: pledge: %s\n", g_strerror (errno));
+       return EXIT_FAILURE;

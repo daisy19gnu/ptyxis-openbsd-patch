@@ -1,0 +1,46 @@
+Keep the pty size when the agent opens the producer on OpenBSD.
+
+OpenBSD clears the window size of a pty when its slave is opened for the
+first time (ttyopen() in sys/kern/tty.c). The agent opens it for the
+shell after the terminal set the size, so the shell started with a size
+of 0. Read the size before the open and set it again afterwards.
+
+--- agent/ptyxis-agent-util.c.orig
++++ agent/ptyxis-agent-util.c
+@@ -93,6 +93,10 @@
+ #else
+   const char *name = NULL;
+ #endif
++#ifdef __OpenBSD__
++  struct winsize size = {0};
++  gboolean have_size;
++#endif
+ 
+   g_return_val_if_fail (consumer_fd != -1, -1);
+ 
+@@ -102,6 +106,13 @@
+   if (unlockpt (consumer_fd) != 0)
+     return -1;
+ 
++#ifdef __OpenBSD__
++  /* Opening the producer clears the window size on OpenBSD (ttyopen() in
++   * sys/kern/tty.c): keep the size the terminal set, for the shell. */
++  have_size = ioctl (consumer_fd, TIOCGWINSZ, &size) == 0 &&
++              size.ws_col > 0 && size.ws_row > 0;
++#endif
++
+ #ifdef __linux__
+   /* TIOCGPTPEER was added in Linux 4.13. We are not guaranteed to
+    * have that if we're in a Flatpak on something like CentOS 7.
+@@ -158,6 +169,11 @@
+     }
+ #endif
+ 
++#ifdef __OpenBSD__
++  if (ret != -1 && have_size)
++    ioctl (consumer_fd, TIOCSWINSZ, &size);
++#endif
++
+ #if defined(__OpenBSD__)
+   /* The pledged agent cannot enable packet mode. VTE enables it on receipt. */
+ #elif defined(TIOCPKT)
