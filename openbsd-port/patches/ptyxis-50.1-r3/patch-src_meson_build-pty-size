@@ -1,0 +1,17 @@
+Build src/ptyxis-pty-size.c on OpenBSD (see patch-src_ptyxis-pty-size_c).
+
+--- src/meson.build.orig
++++ src/meson.build
+@@ -93,6 +93,12 @@
+   ptyxis_deps += [dependency('libportal-gtk4')]
+ endif
+ 
++# ptyxis-pty-size.c sets the terminal size again after the shell opened the
++# pty, which clears the size on OpenBSD.
++if host_machine.system() == 'openbsd'
++  ptyxis_sources += ['ptyxis-pty-size.c']
++endif
++
+ ptyxis_c_args = [
+   '-DG_LOG_DOMAIN="Ptyxis"',
+   '-DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_@0@'.format(glib_req_version.replace('.', '_')),

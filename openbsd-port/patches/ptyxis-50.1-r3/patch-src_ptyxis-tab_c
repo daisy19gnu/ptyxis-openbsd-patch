@@ -1,0 +1,18 @@
+$OpenBSD$
+
+Add sys/wait.h include for WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG macros on OpenBSD.
+
+Note: the zoom_font_scales "1,2" typo fix from earlier revisions is no longer
+needed as of upstream 50.1 -- the array was rewritten with half-steps and the
+typo is gone upstream.
+
+--- src/ptyxis-tab.c.orig	Thu Jul 16 21:51:03 2026
++++ src/ptyxis-tab.c	Thu Jul 16 21:51:04 2026
+@@ -21,6 +21,7 @@
+
+ #include "config.h"
+
++#include <sys/wait.h>
+ #include <glib/gi18n.h>
+
+ #include <cairo.h>

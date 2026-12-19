@@ -1,0 +1,18 @@
+Do not look up a process when tcgetpgrp() found none.
+
+tcgetpgrp() returns -1 when the terminal has no foreground process
+group; get_leader_kind() then asked sysctl(2) for process -1.
+
+--- agent/ptyxis-process-impl.c.orig
++++ agent/ptyxis-process-impl.c
+@@ -246,6 +246,10 @@
+   size_t len = sizeof (kp);
+   const char *leader_kind = NULL;
+ 
++  /* tcgetpgrp() returns -1 when there is no foreground process group. */
++  if (pid <= 0)
++    return "unknown";
++
+   if (sysctl (mib, 6, &kp, &len, NULL, 0) == 0)
+     {
+       if (kp.p_uid == 0)

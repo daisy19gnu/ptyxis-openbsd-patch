@@ -11,8 +11,8 @@ Ptyxis は GTK4/libadwaita ベースの GNOME ターミナルエミュレータ�
 |------|-----------|
 | Ptyxis | **50.1** |
 | OpenBSD | 8.0 amd64 (2026-12-16 実測、`uname -r`) |
-| パッチリビジョン | r2 |
-| ビルド確認日 | 2026-12-16 |
+| パッチリビジョン | r3 |
+| ビルド確認日 | 2026-12-19 |
 
 ## 動作確認済み依存ライブラリ
 
@@ -32,7 +32,7 @@ OpenBSD-Ptyxis/
 │   ├── Makefile              # ビルド定義 (V=50.1)
 │   ├── distinfo              # チェックサム (SHA256)
 │   ├── README.OpenBSD        # OpenBSD 固有のビルド手順
-│   ├── patches/              # OpenBSD 用パッチ (23種)
+│   ├── patches/              # OpenBSD 用パッチ (24種)
 │   │   ├── patch-agent_meson_build                          # Linux専用ビルド制限
 │   │   ├── patch-agent_ptyxis-agent_c                       # pledge(2) セキュリティ強化
 │   │   ├── patch-agent_ptyxis-process-impl_c                # sysctl(3) プロセス情報取得
@@ -61,7 +61,8 @@ OpenBSD-Ptyxis/
 │   │   ├── ptyxis-49.3-r2/                                  # 旧バージョン保存
 │   │   ├── ptyxis-49.3-r3/                                  # 旧バージョン保存
 │   │   ├── ptyxis-50.1-r1/                                  # 旧リビジョン保存
-│   │   └── ptyxis-50.1-r2/                                  # 現行リビジョン保存
+│   │   ├── ptyxis-50.1-r2/                                  # 旧リビジョン保存
+│   │   └── ptyxis-50.1-r3/                                  # 現行リビジョン保存
 │   └── pkg/                  # パッケージメタデータ
 │       ├── DESCR             # パッケージ説明文
 │       └── PLIST             # インストールファイルリスト
@@ -75,7 +76,9 @@ OpenBSD-Ptyxis/
 ├── tests/
 │   ├── check-session.sh       # インストールした Ptyxis でシェルが動き続け、端末の大きさが見えること
 │   ├── check-pty-size.sh      # 端末が 0 列のままにならないことの確認
-│   └── pty-size-harness.c     # check-pty-size.sh の確認用プログラム
+│   ├── pty-size-harness.c     # check-pty-size.sh の確認用プログラム
+│   ├── check-path-expand.sh   # patch-src_ptyxis-util_c と upstream-patches/0002 の確認 (Linux などで実行)
+│   └── path-expand-harness.c  # check-path-expand.sh の確認用プログラム
 ├── build-ptyxis.sh            # SSH経由 自動ビルドスクリプト
 ├── check-version.sh           # バージョン確認スクリプト
 ├── BUILD_INSTRUCTIONS.md      # 詳細なビルド手順
@@ -103,7 +106,7 @@ git clone https://gitlab.gnome.org/chergert/ptyxis.git
 cd ptyxis
 git checkout 50.1
 
-# パッチ適用（23種全て、アルファベット順）
+# パッチ適用（24種全て、アルファベット順）
 for p in /path/to/openbsd-port/patches/patch-*; do
   patch -p0 < "$p"
 done
@@ -122,7 +125,7 @@ ptyxis
 
 `XDG_RUNTIME_DIR` は `patch-src_main_c` により自動的に `/tmp/runtime-UID` に設定されます。
 
-## OpenBSD 向けパッチの概要 (16種)
+## OpenBSD 向けパッチの概要 (24種)
 
 ### patch-agent_meson_build
 
@@ -227,12 +230,19 @@ OpenBSD では `g_strdup(path)` によるシンプルなフォールバックを
 
 **NULL ポインタ参照の修正（上流バグ）**
 
+上流では、`wordexp()` が失敗すると `ret` が NULL のまま `g_path_is_absolute()` に渡ります。
+展開できなかったときは、`~` と `$HOME` を置き換えた後のパスのコピーを返します。
+
 ```c
-// Before (bug): ret が NULL の場合クラッシュ
-if (!g_path_is_absolute(ret))
-// After (fix)
-if (ret != NULL && !g_path_is_absolute(ret))
+if (ret == NULL)
+  ret = g_strdup (path);
+
+if (!g_path_is_absolute (ret))
 ```
+
+確認は `tests/check-path-expand.sh <上流の src/ptyxis-util.c>` で行います。パッチを当てた関数を
+取り出してビルドし、`wordexp()` が失敗する場合も含めて、展開の結果を確かめます。
+`upstream-patches/0002-fix-null-deref-in-ptyxis_path_expand.patch` も同じ検査で確かめます。
 
 ### patch-meson_build-fix-linker-flags
 
@@ -296,19 +306,21 @@ PCRE2 バージョン差異等でコンパイルが失敗してもアプリが�
 
 - 命名規則: `ptyxis-{VERSION}-r{N}`（例: `ptyxis-50.1-r1`）
 - 50.1 r1: 最初の版 (16 種、2026-07-16)。r2: OpenBSD 8.0 で起動できるようにし、agent の強制終了と
-  端末の大きさが 0 になる問題を直した (23 種、2026-12-16)
+  端末の大きさが 0 になる問題を直した (2026-12-16)。r3: patch-src_ptyxis-util_c で、
+  展開できなかったときに元のパスを返す処理を作り直した (24 種、2026-12-19)。r2 の記載「23 種」は数え誤りで、r2 も 24 種
 - 各リビジョンはディレクトリ保存（tar.gz は .gitignore で除外）
 - パッチは `diff -u` で生成（OpenBSD の patch は hunk ヘッダーに厳密）
 - `patches/patch-*` は常に最新リビジョンのコピーを配置
 
 ## 動作確認状況
 
-- [x] ビルド成功（OpenBSD 8.0 amd64、2026-12-16）
-- [x] 全23パッチ適用成功
+- [x] ビルド成功（OpenBSD 8.0 amd64、2026-12-19）
+- [x] 全24パッチ適用成功
 - [x] インストール後のバイナリ起動・バージョン表示確認（`ptyxis --version`）
 - [x] シェルが動き続け、agent が強制終了しない。シェルが最初のコマンドから端末の大きさを受け取る
-      (`tests/check-session.sh`、5 回連続で PASS)
+      (`tests/check-session.sh`、r2 で 5 回連続、r3 で 3 回連続 PASS)
 - [x] 端末が 0 列のままにならない (`tests/check-pty-size.sh`)
+- [x] パスの展開 (`tests/check-path-expand.sh`、Fedora の gcc と ASan で実行)
 - [ ] 実機での複数タブ・端末操作の目視確認（未実施、次回引き継ぎ）
 
 ## 利用できない機能（Linux 専用）
@@ -318,6 +330,20 @@ PCRE2 バージョン差異等でコンパイルが失敗してもアプリが�
 | Podman/Toolbox/Distrobox 統合 | Linux コンテナランタイム依存 |
 | libportal 機能 | Flatpak ポータル依存 |
 | systemd スコープ | systemd 依存 |
+
+## Window Maker で F11 が反応しない
+
+Window Maker は、既定で F11 をウィンドウ一覧 (`WindowListKey`) に割り当てています。
+F11 は Ptyxis に届かないため、フルスクリーンの切り替えが反応しません。
+次のどちらかで、キーが重ならないようにしてください。
+
+- Ptyxis の設定の「ショートカット」で、「全画面表示の切り替え」を別のキーにする
+- WPrefs で、Window Maker のウィンドウ一覧のキーを別のキーにする
+  (`~/GNUstep/Defaults/WindowMaker` の `WindowListKey`)
+
+2026-12-19 に、Window Maker 0.96.0 と Xvfb で確かめました。F11 では何も起きませんでした。
+Ptyxis のキーを Shift+F11 にすると、フルスクリーンになりました。xfwm4 では、どちらのキーでも
+フルスクリーンになります。
 
 ## 参考リンク
 
